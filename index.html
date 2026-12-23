@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Reloj Endurance</title>
+<style>
+*{box-sizing:border-box;margin:0}
+html,body{background:transparent;height:100%;overflow:hidden;color-scheme:dark}
+body{font-family:"Helvetica Neue",Inter,ui-sans-serif,-apple-system,system-ui,sans-serif;color:#fff}
+#s{background:#000;border-radius:10px;overflow:hidden;position:relative;width:100%;height:100vh;min-height:260px}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#t{position:absolute;left:50%;transform:translate(-50%,-50%);font-weight:300;letter-spacing:-.03em;line-height:1;font-variant-numeric:tabular-nums;white-space:nowrap}
+#d{position:absolute;left:0;right:0;bottom:16px;text-align:center;font-size:14px;letter-spacing:.01em;color:#c9c3ba}
+</style></head><body>
+<div id="s"><canvas id="c"></canvas><div id="t"></div><div id="d"></div></div>
+<script id="f" type="x-shader/x-fragment">
+precision highp float;
+uniform vec2 R;uniform float T,Z;
+float h(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+float n(vec2 p,float w){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+ float a=mod(i.y,w),b=mod(i.y+1.,w);
+ return mix(mix(h(vec2(i.x,a)),h(vec2(i.x+1.,a)),f.x),mix(h(vec2(i.x,b)),h(vec2(i.x+1.,b)),f.x),f.y);}
+vec4 disk(vec3 p,vec3 v){
+ float r=length(p.xz);if(r<2.5||r>8.2)return vec4(0.);
+ float a=atan(p.z,p.x)/6.28318+.5,w=1.7/pow(r,1.5)*.5;
+ float m=0.,q=.5;
+ // dos fases cruzadas para que el giro no se deshaga con el tiempo
+ for(int k=0;k<2;k++){float ph=fract(T*.02+float(k)*.5),tt=(ph-.5)*50.;
+  float an=a-tt*w*.32;
+  float s=.6*n(vec2(r*5.,an*18.),18.)+.4*n(vec2(r*13.,an*40.),40.);
+  m+=s*(1.-abs(ph*2.-1.));}
+ float e=smoothstep(2.5,3.1,r)*(1.-smoothstep(4.2,8.2,r));
+ vec3 o=normalize(vec3(-p.z,0.,p.x));
+ float D=1.+.42*dot(o,-v)*inversesqrt(r*.35);
+ float I=e*(.18+1.5*m*m)*pow(D,3.)*(7./(r*r)+.35);
+ vec3 c=mix(vec3(1.,.42,.14),vec3(1.,.9,.76),clamp(I*.9,0.,1.));
+ return vec4(c*I*1.9,clamp(e*(.35+m),0.,.93));}
+void main(){
+ vec2 u=(gl_FragCoord.xy-.5*R)/Z;u.y-=.12;
+ float C=cos(.135),S=sin(.135);
+ vec3 o=vec3(0.,S,C)*15.,f=-vec3(0.,S,C),up=vec3(0.,C,-S);
+ vec3 v=normalize(f*15.+vec3(1.,0.,0.)*u.x*2.6+up*u.y*2.6),p=o;
+ vec3 L=cross(p,v);float h2=dot(L,L),A=1.,g=0.;vec3 col=vec3(0.);
+ p+=v*4.;
+ for(int i=0;i<150;i++){
+  float r2=dot(p,p),r=sqrt(r2);
+  if(r<1.02){A=0.;break;} if(r>13.&&dot(p,v)>0.)break;
+  float dt=clamp(r*.075,.05,.6);
+  v+=-1.5*h2*p/(r2*r2*r)*dt;
+  vec3 q=p+v*dt;
+  if(p.y*q.y<0.){vec4 k=disk(mix(p,q,p.y/(p.y-q.y)),normalize(v));col+=A*k.rgb;A*=1.-k.a;}
+  p=q;}
+ vec2 st=u*13.;
+ float s=h(floor(st));vec2 sf=fract(st)-.5;
+ col+=A*step(.985,s)*smoothstep(.11,0.,length(sf))*(.25+.6*h(floor(st)+7.));
+ col=1.-exp(-col*1.25);
+ col=pow(col,vec3(.88));
+ vec2 e=gl_FragCoord.xy/R;
+ col*=smoothstep(0.,.1,e.x)*smoothstep(1.,.9,e.x);
+ col+=(h(gl_FragCoord.xy)-.5)/255.;
+ gl_FragColor=vec4(col,1.);}
+</script>
+<script>
+const $=i=>document.getElementById(i),c=$("c"),OFF=5*36e5;
+const M=["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
+const W=["Domingo","Lunes","Martes","Miércoles","Jueves","Viernes","Sábado"];
+function clock(){const n=new Date(Date.now()-OFF),k=n.getUTCHours();
+ $("t").textContent=(k%12||12)+":"+String(n.getUTCMinutes()).padStart(2,"0");
+ $("d").textContent=W[n.getUTCDay()]+", "+n.getUTCDate()+" de "+M[n.getUTCMonth()];}
+clock();setInterval(clock,1000);
+const g=c.getContext("webgl",{alpha:false,antialias:false});let U,Z=1,ok=false;
+function fit(){const w=$("s").clientWidth,H=$("s").clientHeight;Z=Math.min(H*.25,w*.155);
+ const d=Math.min(window.devicePixelRatio||1,1.5);c.width=w*d;c.height=H*d;
+ $("t").style.fontSize=Z*.58+"px";$("t").style.top=H/2-Z*.12-Z*.36+"px";
+ if(ok){g.viewport(0,0,c.width,c.height);g.uniform2f(U.R,c.width,c.height);g.uniform1f(U.Z,Z*d);draw(last);}}
+let last=20;
+function draw(t){g.uniform1f(U.T,t);g.drawArrays(g.TRIANGLES,0,3);}
+if(g){const mk=(t,s)=>{const x=g.createShader(t);g.shaderSource(x,s);g.compileShader(x);if(!g.getShaderParameter(x,g.COMPILE_STATUS))console.error(g.getShaderInfoLog(x));return x};
+ const P=g.createProgram();g.attachShader(P,mk(g.VERTEX_SHADER,"attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}"));g.attachShader(P,mk(g.FRAGMENT_SHADER,$("f").textContent));g.linkProgram(P);
+ ok=g.getProgramParameter(P,g.LINK_STATUS);
+ if(ok){g.useProgram(P);g.bindBuffer(g.ARRAY_BUFFER,g.createBuffer());g.bufferData(g.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),g.STATIC_DRAW);g.enableVertexAttribArray(0);g.bindAttribLocation(P,0,"a");g.vertexAttribPointer(g.getAttribLocation(P,"a"),2,g.FLOAT,false,0,0);
+  U={R:g.getUniformLocation(P,"R"),T:g.getUniformLocation(P,"T"),Z:g.getUniformLocation(P,"Z")};}}
+addEventListener("resize",fit);fit();
+if(ok&&!matchMedia("(prefers-reduced-motion:reduce)").matches){let p=0;(function loop(t){requestAnimationFrame(loop);if(t-p<33)return;p=t;last=20+t/1000;draw(last);})(0);}
+</script></body></html>
